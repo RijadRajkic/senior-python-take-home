@@ -1,0 +1,165 @@
+{
+  "_type": "export",
+  "__export_format": 4,
+  "__export_date": "2026-04-23T21:14:00.000Z",
+  "__export_source": "insomnia.desktop.app:v10.0.0",
+  "resources": [
+    {
+      "_id": "wrk_cce",
+      "_type": "workspace",
+      "parentId": null,
+      "name": "Contract Clause Extractor",
+      "description": "Insomnia collection for the Contract Clause Extractor FastAPI service.\n\nUsage:\n1. Start the API: `docker compose up --build` (or `uvicorn app.main:app --reload`).\n2. In the environment dropdown, select **Local**.\n3. Run **Submit contract** (attach a PDF/DOCX to the `file` field).\n4. Copy the returned `document_id` into the `document_id` environment variable.\n5. Run **Get extraction by id** (polls the same endpoint) and **List extractions**.",
+      "scope": "collection"
+    },
+
+    {
+      "_id": "env_base",
+      "_type": "environment",
+      "parentId": "wrk_cce",
+      "name": "Base Environment",
+      "data": {
+        "baseUrl": "http://localhost:8000",
+        "document_id": ""
+      },
+      "dataPropertyOrder": { "&": ["baseUrl", "document_id"] },
+      "color": null,
+      "isPrivate": false,
+      "metaSortKey": 1
+    },
+    {
+      "_id": "env_local",
+      "_type": "environment",
+      "parentId": "env_base",
+      "name": "Local",
+      "data": {
+        "baseUrl": "http://localhost:8000",
+        "document_id": ""
+      },
+      "dataPropertyOrder": { "&": ["baseUrl", "document_id"] },
+      "color": "#4dabf7",
+      "isPrivate": false,
+      "metaSortKey": 2
+    },
+
+    {
+      "_id": "fld_happy",
+      "_type": "request_group",
+      "parentId": "wrk_cce",
+      "name": "Happy path",
+      "description": "End-to-end flow: health → submit → poll → list.",
+      "metaSortKey": -1000
+    },
+    {
+      "_id": "fld_negative",
+      "_type": "request_group",
+      "parentId": "wrk_cce",
+      "name": "Negative cases",
+      "description": "Error responses: unsupported file type, unknown id.",
+      "metaSortKey": -900
+    },
+
+    {
+      "_id": "req_health",
+      "_type": "request",
+      "parentId": "fld_happy",
+      "name": "Health",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/api/health",
+      "headers": [],
+      "body": {},
+      "parameters": [],
+      "description": "Liveness probe. Returns `{\"status\":\"ok\"}` when the app is up.",
+      "metaSortKey": -1000
+    },
+    {
+      "_id": "req_submit",
+      "_type": "request",
+      "parentId": "fld_happy",
+      "name": "Submit contract (POST /api/extract)",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/api/extract",
+      "headers": [],
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": "",
+            "description": "PDF or DOCX contract file. Click the value box to pick a file from disk. Max 20 MB by default."
+          }
+        ]
+      },
+      "parameters": [],
+      "description": "Upload a contract. Returns **202 Accepted** with `{document_id, status: 'pending'}`. Extraction runs asynchronously — poll **Get extraction by id** until `status` is `completed` or `failed`.\n\n**Tip**: After sending, copy the returned `document_id` into the `document_id` environment variable so the follow-up GETs pick it up automatically.",
+      "metaSortKey": -900
+    },
+    {
+      "_id": "req_get_by_id",
+      "_type": "request",
+      "parentId": "fld_happy",
+      "name": "Get extraction by id (GET /api/extractions/:document_id)",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/api/extractions/{{ _.document_id }}",
+      "headers": [],
+      "body": {},
+      "parameters": [],
+      "description": "Fetch the full document record including status, metadata, and clauses. Poll this while `status` is `pending`/`processing`; it flips to `completed` (or `failed` with an `error` message) once the background task finishes.\n\nUses the `document_id` environment variable — set it from the **Submit contract** response.",
+      "metaSortKey": -800
+    },
+    {
+      "_id": "req_list",
+      "_type": "request",
+      "parentId": "fld_happy",
+      "name": "List extractions (GET /api/extractions)",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/api/extractions",
+      "headers": [],
+      "body": {},
+      "parameters": [
+        { "name": "page", "value": "1", "description": "1-based page number." },
+        { "name": "size", "value": "20", "description": "Page size, 1–100." }
+      ],
+      "description": "Paginated list of documents (no clause bodies; includes `clause_count`). Sorted newest first.",
+      "metaSortKey": -700
+    },
+
+    {
+      "_id": "req_neg_unsupported",
+      "_type": "request",
+      "parentId": "fld_negative",
+      "name": "Unsupported file type (expect 415)",
+      "method": "POST",
+      "url": "{{ _.baseUrl }}/api/extract",
+      "headers": [],
+      "body": {
+        "mimeType": "multipart/form-data",
+        "params": [
+          {
+            "name": "file",
+            "type": "file",
+            "fileName": "",
+            "description": "Attach a .txt (or any non-PDF/DOCX) file; API should respond with 415."
+          }
+        ]
+      },
+      "parameters": [],
+      "description": "Sanity check: the API must reject unsupported file types with HTTP **415**.",
+      "metaSortKey": -1000
+    },
+    {
+      "_id": "req_neg_404",
+      "_type": "request",
+      "parentId": "fld_negative",
+      "name": "Unknown document id (expect 404)",
+      "method": "GET",
+      "url": "{{ _.baseUrl }}/api/extractions/00000000-0000-0000-0000-000000000000",
+      "headers": [],
+      "body": {},
+      "parameters": [],
+      "description": "Sanity check: GET with a non-existent id must return HTTP **404**.",
+      "metaSortKey": -900
+    }
+  ]
+}
