@@ -1,10 +1,20 @@
 from __future__ import annotations
 
+import hashlib
 import logging
 from math import ceil
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, UploadFile, status
-from sqlalchemy import func, select
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Response,
+    UploadFile,
+    status,
+)
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -66,6 +76,7 @@ def _to_read(doc: Document, clause_count: int | None = None) -> DocumentRead:
 async def submit_extraction(
     background_tasks: BackgroundTasks,
     file: UploadFile,
+    response: Response,
     session: AsyncSession = Depends(get_db),
 ) -> DocumentCreateResponse:
     settings = get_settings()
@@ -85,10 +96,43 @@ async def submit_extraction(
             detail=f"File exceeds {settings.max_file_size_mb} MB limit.",
         )
 
+    content_hash = hashlib.sha256(data).hexdigest()
+
+    existing = (
+        await session.execute(
+            select(Document).where(Document.content_hash == content_hash)
+        )
+    ).scalar_one_or_none()
+
+    if existing is not None:
+        if existing.status == DocumentStatus.failed:
+            # Previous run failed — clear prior artifacts and re-queue.
+            await session.execute(
+                delete(Clause).where(Clause.document_id == existing.id)
+            )
+            existing.status = DocumentStatus.pending
+            existing.error = None
+            existing.doc_metadata = None
+            existing.raw_text = None
+            existing.completed_at = None
+            await session.commit()
+            background_tasks.add_task(run_extraction, existing.id, data)
+            response.status_code = status.HTTP_202_ACCEPTED
+            return DocumentCreateResponse(
+                document_id=existing.id, status=existing.status, existing=True
+            )
+
+        # pending / processing / completed — return existing, start nothing new.
+        response.status_code = status.HTTP_200_OK
+        return DocumentCreateResponse(
+            document_id=existing.id, status=existing.status, existing=True
+        )
+
     doc = Document(
         filename=file.filename or "unnamed",
         content_type=file.content_type,
         size_bytes=len(data),
+        content_hash=content_hash,
         status=DocumentStatus.pending,
     )
     session.add(doc)

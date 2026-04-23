@@ -55,11 +55,10 @@ async def test_get_unknown_document_returns_404(client):
 
 
 async def test_list_pagination(client):
-    # Submit a few
-    for _ in range(3):
+    for i in range(3):
         r = await client.post(
             "/api/extract",
-            files={"file": ("s.docx", _docx_bytes(), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
+            files={"file": (f"s{i}.docx", _docx_bytes(f"Contract {i}"), "application/vnd.openxmlformats-officedocument.wordprocessingml.document")},
         )
         assert r.status_code == 202
 
@@ -71,6 +70,29 @@ async def test_list_pagination(client):
     assert body["total"] >= 3
     assert len(body["items"]) == 2
     assert body["pages"] >= 2
+
+
+async def test_duplicate_upload_is_deduplicated(client):
+    payload = _docx_bytes("Same content here.")
+    mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+
+    r1 = await client.post("/api/extract", files={"file": ("a.docx", payload, mime)})
+    assert r1.status_code == 202
+    first = r1.json()
+    assert first["existing"] is False
+    doc_id = first["document_id"]
+
+    # Second upload of the identical bytes returns the same id and existing=True.
+    r2 = await client.post("/api/extract", files={"file": ("b.docx", payload, mime)})
+    assert r2.status_code in (200, 202)
+    second = r2.json()
+    assert second["existing"] is True
+    assert second["document_id"] == doc_id
+
+    r3 = await client.get("/api/extractions")
+    assert r3.status_code == 200
+    ids = [item["id"] for item in r3.json()["items"]]
+    assert ids.count(doc_id) == 1
 
 
 async def test_unsupported_file_type_rejected(client):

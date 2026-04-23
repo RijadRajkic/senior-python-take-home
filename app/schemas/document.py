@@ -49,3 +49,11 @@ class DocumentDetailRead(DocumentRead):
 class DocumentCreateResponse(BaseModel):
     document_id: str
     status: DocumentStatus
+    existing: bool = Field(
+        False,
+        description=(
+            "True if this document was already submitted previously (same file "
+            "content). No new extraction run was started unless the prior run "
+            "had failed."
+        ),
+    )

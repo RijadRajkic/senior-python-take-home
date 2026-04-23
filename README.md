@@ -37,7 +37,7 @@ flowchart LR
 | Method | Path                                | Purpose                                   |
 | ------ | ----------------------------------- | ----------------------------------------- |
 | GET    | `/api/health`                       | Liveness check                            |
-| POST   | `/api/extract`                      | Submit a contract (PDF/DOCX), returns 202 |
+| POST   | `/api/extract`                      | Submit a contract (PDF/DOCX), returns 202 (new) or 200 (already submitted) |
 | GET    | `/api/extractions/{document_id}`    | Fetch document + clauses + status         |
 | GET    | `/api/extractions?page=1&size=20`   | Paginated list (no clause bodies)         |
 
@@ -49,7 +49,11 @@ Interactive OpenAPI docs at `/docs` once the app is running.
 # Submit
 curl -s -X POST http://localhost:8000/api/extract \
   -F "file=@Python TakeHome task/DELACE (PTY) LTD-Sales - RoW Non-Disclosure Agreement (NDA) (091123).pdf"
-# -> {"document_id":"...","status":"pending"}
+# -> {"document_id":"...","status":"pending","existing":false}
+
+# Re-submitting the exact same file is idempotent: same id, existing=true,
+# no new extraction is started (unless the previous run had failed, in which
+# case it is re-queued automatically).
 
 # Poll
 curl -s http://localhost:8000/api/extractions/<id> | jq .
